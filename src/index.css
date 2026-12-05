@@ -414,9 +414,12 @@ button {
 
 /* Content cards must keep their natural height: with overflow hidden on
    cards, flexbox would otherwise squash (and clip) them on short viewports
-   instead of letting .app-main scroll */
+   instead of letting .app-main scroll. min-width: 0 lets children shrink
+   below their content size so wide content can never push the shell wider */
 .app-main > * {
   flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Custom Sleek Scrollbar */
@@ -3184,9 +3187,13 @@ button {
   white-space: nowrap;
 }
 
+/* Mobile-first: stack the total block above the stats row. The side-by-side
+   layout needs ~450px+ of card interior, so it only kicks in at >= 481px
+   (see the min-width media query in the responsive section) — stacking any
+   earlier clipped the third stat chip on 400-480px phones. */
 .penalty-summary-body {
   display: grid;
-  grid-template-columns: minmax(150px, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: stretch;
   gap: clamp(10px, 3vw, 16px);
 }
@@ -3231,7 +3238,9 @@ button {
 
 .penalty-stats-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(84px, 1fr));
+  /* minmax(0, 1fr) keeps the three chips fluid — a forced 84px minimum
+     overflowed narrow phones and clipped the last chip off-screen */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(6px, 1.8vw, 10px);
   align-self: center;
 }
@@ -3269,9 +3278,11 @@ button {
 .penalty-stat-absent svg { color: var(--colors-danger); }
 .penalty-stat-late svg { color: #d97706; }
 .penalty-stat-clean svg { color: var(--colors-success); }
+.penalty-stat-nopunch svg { color: var(--colors-info-dark); }
 
 .penalty-stat-absent .penalty-stat-value { color: #b91c1c; }
 .penalty-stat-late .penalty-stat-value { color: #b45309; }
+.penalty-stat-nopunch .penalty-stat-value { color: var(--colors-info-dark); }
 
 /* Per-record penalty row on history cards */
 .history-penalty-row {
@@ -3304,6 +3315,208 @@ button {
   padding: 6px 9px;
   line-height: 1.4;
   margin: 0;
+}
+
+/* =============================================================================
+   Penalty Page (dedicated tab)
+   ============================================================================= */
+.penalty-page-container {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.penalty-details-card {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 2vw, 12px);
+  overflow: hidden;
+}
+
+.penalty-details-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.penalty-details-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-bold);
+  color: var(--colors-text);
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+
+/* Peso currency icon uses the lucide `PhilippinePeso` glyph so it inherits
+   currentColor exactly like the rest of the icon set. */
+
+.penalty-details-count-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-bold);
+  color: var(--colors-warning-deep);
+  background-color: #fef3c7;
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  white-space: nowrap;
+}
+
+.penalty-details-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.penalty-detail-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--colors-border);
+}
+
+.penalty-detail-item:last-child {
+  border-bottom: none;
+}
+
+.penalty-detail-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.penalty-detail-title {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--colors-text);
+  line-height: 1.3;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.penalty-detail-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--colors-muted-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.penalty-reason-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  font-size: 10px;
+  font-weight: var(--font-weight-bold);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+}
+
+.penalty-reason-absent {
+  color: #b91c1c;
+  background-color: #fef2f2;
+  border: 1px solid rgba(220, 38, 38, 0.25);
+}
+
+.penalty-reason-late {
+  color: #92400e;
+  background-color: #fef3c7;
+  border: 1px solid rgba(217, 119, 6, 0.35);
+}
+
+.penalty-reason-notimein {
+  color: var(--colors-info-dark);
+  background-color: var(--colors-info-light);
+  border: 1px solid var(--colors-info-border);
+}
+
+.penalty-reason-notimeout {
+  color: #3f3f46;
+  background-color: var(--colors-hover-wash);
+  border: 1px solid var(--colors-border-strong);
+}
+
+.penalty-detail-amount {
+  font-size: var(--font-size-sm);
+  font-weight: 800;
+  color: #b45309;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.penalty-detail-amount-zero {
+  color: var(--colors-subtle-text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.penalty-totals-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--colors-border-strong);
+}
+
+.penalty-total-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.penalty-total-row-muted {
+  color: var(--colors-muted-text);
+  font-weight: var(--font-weight-medium);
+}
+
+.penalty-total-row-grand {
+  margin-top: 3px;
+  padding-top: 8px;
+  border-top: 1px solid var(--colors-border-strong);
+  color: var(--colors-warning-deep);
+  font-size: var(--font-size-base);
+  font-weight: 800;
+}
+
+.penalty-total-row-grand span:first-of-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.penalty-rate-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-xs);
+  color: var(--colors-muted-text);
+  line-height: 1.45;
+  padding: 0 4px;
+  margin: 0;
+}
+
+.penalty-rate-note svg {
+  flex-shrink: 0;
 }
 /* =============================================================================
    Empty States & Error Cards
@@ -3339,6 +3552,15 @@ button {
 .offline-empty-icon-halo {
   background-color: var(--colors-warning-light);
   border-color: var(--colors-warning-border);
+}
+
+.empty-icon-halo.empty-icon-success {
+  background-color: var(--colors-success-light);
+  border-color: var(--colors-success-border);
+}
+
+.empty-icon-halo.empty-icon-success svg {
+  color: var(--colors-success);
 }
 
 .empty-heading {
@@ -3681,6 +3903,21 @@ select,
     justify-content: center;
   }
 
+  /* Month/year selects shrink to share the row with the arrows instead of
+     pushing them off-screen on foldables and small phones */
+  .calendar-selectors-group {
+    flex-shrink: 1;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .calendar-select-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+  }
+
   /* Empty states & session cards: use the full column on narrow phones */
   .today-empty-card,
   .today-empty-card--quiet,
@@ -3773,7 +4010,7 @@ select,
   }
 
   .app-container {
-    max-width: 680px;
+    max-width: 780px;
     height: min(920px, calc(100dvh - 32px));
     max-height: calc(100dvh - 32px);
     border-radius: var(--radius-lg);
@@ -3784,6 +4021,25 @@ select,
   .app-main {
     padding: 24px;
     gap: 20px;
+  }
+
+  /* Wider screens: flow session cards into responsive columns instead of one
+     long single-file list, while summary/calendar cards stay full-width */
+  .attendance-records-list,
+  .history-records-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    align-items: start;
+  }
+
+  /* Keep the tab bar proportionate on a wide shell instead of stretching */
+  .bottom-nav {
+    justify-content: center;
+    gap: clamp(8px, 3vw, 40px);
+  }
+
+  .nav-item {
+    flex: 0 1 200px;
   }
 
   .today-summary-bar {
@@ -3848,8 +4104,21 @@ select,
     ============================================================================= */
 
 /* Fluid, wrap-friendly headers on every screen size */
-.history-section-header {
+.history-section-header,
+.today-section-header {
   flex-wrap: wrap;
+}
+
+/* Two-column penalty summary (total block + stats row side by side) once the
+   viewport is wide enough for both to breathe — tablets and up */
+@media (min-width: 481px) {
+  .penalty-summary-body {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .penalty-stats-grid {
+    grid-template-columns: repeat(3, minmax(72px, 1fr));
+  }
 }
 
 .today-header-actions,
@@ -3883,16 +4152,11 @@ select,
     padding: 12px;
   }
 
-  .penalty-summary-body {
-    grid-template-columns: 1fr;
-  }
-
   .penalty-total-value {
     font-size: 1.55rem;
   }
 
   .penalty-stats-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
   }
 
@@ -3994,7 +4258,7 @@ select,
 /* Large desktops (>= 1024px): give the portal a little more breathing room */
 @media (min-width: 1024px) {
   .app-container {
-    max-width: 720px;
+    max-width: 900px;
   }
 
   .app-main {

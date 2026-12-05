@@ -7,15 +7,17 @@ import { LoginView } from './views/LoginView';
 import { InstallAppButton } from './components/install/InstallAppButton';
 import { TodayAttendance } from './components/attendance/TodayAttendance';
 import { AttendanceHistory } from './components/attendance/AttendanceHistory';
+import { PenaltyPage } from './components/penalty/PenaltyPage';
 import { IssueReport, SessionContextInfo } from './components/issues/IssueReport';
 import { getTodayAttendance } from './lib/api';
+import { IS_PENALTIES_ENABLED } from './config/features';
 import {
   saveCachedTodayAttendance,
   getCachedTodayAttendance,
   clearOfflineCache,
 } from './lib/offlineCache';
 import type { TodayAttendanceRecord } from './types/portal';
-import { Calendar, History, FileQuestion, LogOut, WifiOff, RotateCw, Briefcase, User, X } from 'lucide-react';
+import { Calendar, History, FileQuestion, LogOut, WifiOff, RotateCw, Briefcase, User, X, Coins } from 'lucide-react';
 
 export function App() {
   const {
@@ -33,9 +35,9 @@ export function App() {
 
   const { isOnline, isOffline, isReconnecting } = useNetworkState();
 
-  const [activeTab, setActiveTab] = useState<'today' | 'history' | 'report'>('today');
+  const [activeTab, setActiveTab] = useState<'today' | 'history' | 'penalties' | 'report'>('today');
   const [selectedReportSession, setSelectedReportSession] = useState<SessionContextInfo | null>(null);
-  const previousTabRef = useRef<'today' | 'history'>('today');
+  const previousTabRef = useRef<'today' | 'history' | 'penalties'>('today');
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
 
   // Close the enlarged QR modal on Escape and lock background scroll while open
@@ -231,6 +233,9 @@ export function App() {
   // Feature flag: temporarily disable Issue Reporting UI
   const isReportIssueEnabled = false;
 
+  // Feature flag: Penalties UI (see src/config/features.ts)
+  const isPenaltiesEnabled = IS_PENALTIES_ENABLED;
+
   // Time-aware greeting for the Home screen
   const greeting = (() => {
     const hour = new Date().getHours();
@@ -388,6 +393,15 @@ export function App() {
                 />
               )}
 
+              {/* Tab Content: Penalties */}
+              {isPenaltiesEnabled && activeTab === 'penalties' && (
+                <PenaltyPage
+                  sessionToken={token}
+                  onSessionExpired={() => forceExpire('Session expired on server')}
+                  isOffline={isOffline}
+                />
+              )}
+
               {/* Tab Content: Issue Report (Feature available when navigated) */}
               {isReportIssueEnabled && activeTab === 'report' && (
                 <IssueReport
@@ -433,7 +447,23 @@ export function App() {
             <History size={18} />
           </span>
           <span>History</span>
-        </button>        {isReportIssueEnabled && (
+        </button>
+        {isPenaltiesEnabled && (
+          <button
+            id="nav-tab-penalties"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'penalties'}
+            aria-controls="main-content-panel"
+            className={`nav-item ${activeTab === 'penalties' ? 'active' : ''}`}
+            onClick={() => setActiveTab('penalties')}
+          >
+            <span className="nav-icon" aria-hidden="true">
+              <Coins size={18} />
+            </span>
+            <span>Penalties</span>
+          </button>
+        )}        {isReportIssueEnabled && (
           <button
             id="nav-tab-report"
             type="button"

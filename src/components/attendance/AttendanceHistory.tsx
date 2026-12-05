@@ -11,6 +11,7 @@ import {
 } from '../../lib/offlineCache';
 import { AttendanceStatus } from './AttendanceStatus';
 import { AttendanceTimeRow, formatAttendanceTime } from './AttendanceTimeRow';
+import { IS_PENALTIES_ENABLED } from '../../config/features';
 import {
   Calendar,
   Clock,
@@ -169,6 +170,12 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
    */
   const fetchPenaltySummary = useCallback(async () => {
     if (!sessionToken) return;
+
+    // Penalties feature is disabled — skip the fetch entirely
+    if (!IS_PENALTIES_ENABLED) {
+      setIsPenaltyLoading(false);
+      return;
+    }
 
     setIsPenaltyLoading(true);
 
@@ -404,7 +411,7 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
       </header>
 
       {/* Semester Penalty Summary */}
-      {isPenaltyLoading ? (
+      {IS_PENALTIES_ENABLED && (isPenaltyLoading ? (
         <div className="penalty-summary-card skeleton-penalty-card" aria-busy="true" aria-label="Loading your semester penalty summary">
           <div className="skeleton-line skeleton-title shimmer" />
           <div className="skeleton-line skeleton-subtitle shimmer" />
@@ -465,7 +472,7 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
             </div>
           </div>
         </section>
-      ) : null}
+      ) : null)}
 
       {/* Offline Cached Indicator Banner */}
       {(isFromCache || isOffline) && !isPageUncachedOffline && records.length > 0 && (
@@ -668,7 +675,7 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
                   />
 
                   {/* Penalty chip for this session */}
-                  {penaltyLabel && (
+                  {IS_PENALTIES_ENABLED && penaltyLabel && (
                     <div className="history-penalty-row" role="note" aria-label={`Penalty for this session: ${formatPeso(record.penalty_php)} (${penaltyLabel})`}>
                       <Coins size={13} aria-hidden="true" />
                       <span className="history-penalty-amount">{formatPeso(record.penalty_php)}</span>

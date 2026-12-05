@@ -155,3 +155,26 @@ export type GetSemesterPenaltyResponse =
   | { status: 'ok'; summary?: SemesterPenaltySummary }
   | { status: 'session_expired' }
   | { status: 'server_error'; message?: string };
+
+// ---------------------------------------------------------------------------
+// Penalty Page - Itemized penalty entries (derived from history records)
+// ---------------------------------------------------------------------------
+
+export type PenaltyReason = 'Absence' | 'Late' | 'No Time In' | 'No Time Out';
+
+export interface PenaltyDetailItem {
+  session_id: string;
+  session_title: string;
+  main_session_name?: string | null;
+  date?: string;
+  start_time?: string | null;
+  time_in?: string | null;
+  time_out?: string | null;
+  session_status?: string | null;
+  raw_status?: string | null;
+  is_late?: boolean;
+  late_label?: string | null;
+  is_unattended?: boolean;
+  penalty_php: number;
+  reason: PenaltyReason;
+}

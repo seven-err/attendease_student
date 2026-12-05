@@ -15,11 +15,13 @@ import type {
   TodayAttendanceRecord,
   AttendanceHistoryRecord,
   SemesterPenaltySummary,
+  PenaltyDetailItem,
 } from '../types/portal';
 
 export const CACHE_KEYS = {
   TODAY: 'attendease_offline_today',
   PENALTY_SUMMARY: 'attendease_offline_penalty_summary',
+  PENALTY_DETAILS: 'attendease_offline_penalty_details',
   HISTORY_PAGE_PREFIX: 'attendease_offline_history_p_',
   HISTORY_PAGES_INDEX: 'attendease_offline_history_pages_index',
 } as const;
@@ -244,6 +246,65 @@ export function getCachedTodayAttendance(
 }
 
 /**
+ * Saves sanitized itemized penalty entries (Penalty page) to sessionStorage.
+ */
+export function saveCachedPenaltyDetails(items: PenaltyDetailItem[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const sanitized = items.map((item) => ({
+      session_id: String(item.session_id || ''),
+      session_title: String(item.session_title || 'Attendance Session'),
+      main_session_name: item.main_session_name ? String(item.main_session_name) : null,
+      date: item.date ? String(item.date) : undefined,
+      start_time: item.start_time ? String(item.start_time) : null,
+      time_in: item.time_in ? String(item.time_in) : null,
+      time_out: item.time_out ? String(item.time_out) : null,
+      session_status: item.session_status ? String(item.session_status) : null,
+      raw_status: item.raw_status ? String(item.raw_status) : null,
+      is_late: Boolean(item.is_late),
+      late_label: item.late_label ? String(item.late_label) : null,
+      is_unattended: Boolean(item.is_unattended),
+      penalty_php:
+        typeof item.penalty_php === 'number' && !isNaN(item.penalty_php) && item.penalty_php > 0
+          ? item.penalty_php
+          : 0,
+      reason: item.reason || 'Absence',
+    }));
+    const payload = { items: sanitized, fetchedAt: Date.now() };
+    sessionStorage.setItem(CACHE_KEYS.PENALTY_DETAILS, JSON.stringify(payload));
+  } catch {
+    // Gracefully ignore storage quota errors
+  }
+}
+
+/**
+ * Retrieves cached itemized penalty entries from sessionStorage if valid.
+ */
+export function getCachedPenaltyDetails(
+  maxAgeMs: number = DEFAULT_CACHE_TTL_MS
+): { items: PenaltyDetailItem[]; fetchedAt: number } | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = sessionStorage.getItem(CACHE_KEYS.PENALTY_DETAILS);
+    if (!raw) return null;
+
+    const data = JSON.parse(raw) as { items?: PenaltyDetailItem[]; fetchedAt?: number };
+    if (!data || !Array.isArray(data.items) || typeof data.fetchedAt !== 'number') {
+      return null;
+    }
+
+    if (!isCacheValid(data.fetchedAt, maxAgeMs)) {
+      sessionStorage.removeItem(CACHE_KEYS.PENALTY_DETAILS);
+      return null;
+    }
+
+    return { items: data.items, fetchedAt: data.fetchedAt };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Saves a sanitized History page to sessionStorage.
  */
 export function saveCachedHistoryPage(
@@ -348,6 +409,7 @@ export function clearOfflineCache(): void {
   try {
     sessionStorage.removeItem(CACHE_KEYS.TODAY);
     sessionStorage.removeItem(CACHE_KEYS.PENALTY_SUMMARY);
+    sessionStorage.removeItem(CACHE_KEYS.PENALTY_DETAILS);
 
     // Remove all cached history pages via index
     const rawIndex = sessionStorage.getItem(CACHE_KEYS.HISTORY_PAGES_INDEX);

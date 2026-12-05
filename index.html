@@ -109,6 +109,29 @@
       }
     </style>
     <script>
+      // Dev/local: purge stale PWA service workers that can pin a dead shell on localhost.
+      (function () {
+        var host = location.hostname;
+        var isLocal = host === 'localhost' || host === '127.0.0.1';
+        if (!isLocal || !('serviceWorker' in navigator)) return;
+        if (sessionStorage.getItem('ae-sw-cleared') === '1') return;
+
+        Promise.all([
+          navigator.serviceWorker.getRegistrations().then(function (regs) {
+            return Promise.all(regs.map(function (reg) { return reg.unregister(); }));
+          }),
+          caches.keys().then(function (keys) {
+            return Promise.all(keys.map(function (key) { return caches.delete(key); }));
+          }),
+        ]).then(function (results) {
+          var unregistered = (results[0] || []).filter(Boolean).length;
+          if (unregistered > 0 || (results[1] || []).length > 0) {
+            sessionStorage.setItem('ae-sw-cleared', '1');
+            location.reload();
+          }
+        }).catch(function () {});
+      })();
+
       // Global error handler to immediately show any startup failure on screen
       window.addEventListener('error', function(e) {
         var el = document.getElementById('boot-skeleton-fallback');

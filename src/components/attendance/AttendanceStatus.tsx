@@ -134,7 +134,7 @@ export const AttendanceStatus: React.FC<AttendanceStatusProps> = ({
         </span>
 
         {isLate && (
-          <span className="status-badge badge-warning" aria-label={`Attendance penalty: ${lateLabel || 'Late'}`}>
+          <span className="status-badge badge-warning" aria-label={`Attendance remark: ${lateLabel || 'Late'}`}>
             <AlertCircle size={14} className="status-badge-icon" aria-hidden="true" />
             <span className="status-badge-text">{lateLabel || 'Late'}</span>
           </span>
