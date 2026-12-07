@@ -3,7 +3,7 @@
 // =============================================================================
 
 /**
- * Penalties feature (dedicated tab, history summary card, per-record penalty
- * chips). Temporarily disabled — flip to true to restore the entire surface.
+ * Penalties feature (History total-penalty card, per-record chips, dedicated tab).
+ * Keep false until the feature is ready to ship — History must not show totals.
  */
 export const IS_PENALTIES_ENABLED = false;

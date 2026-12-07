@@ -139,7 +139,7 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
 
   // Semester penalty summary state
   const [penaltySummary, setPenaltySummary] = useState<SemesterPenaltySummary | null>(null);
-  const [isPenaltyLoading, setIsPenaltyLoading] = useState<boolean>(true);
+  const [isPenaltyLoading, setIsPenaltyLoading] = useState<boolean>(IS_PENALTIES_ENABLED);
   const [isPenaltyFromCache, setIsPenaltyFromCache] = useState<boolean>(false);
 
   // Offline caching states
@@ -383,7 +383,7 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
     .join(' • ');
 
   return (
-    <div className={`attendance-history-container ${className}`} aria-label="Attendance History Dashboard">
+    <div className={`attendance-history-container ${!IS_PENALTIES_ENABLED ? 'penalties-hidden' : ''} ${className}`} aria-label="Attendance History Dashboard">
       {/* Section Header */}
       <header className="history-section-header">
         <div className="history-header-titles">
@@ -410,8 +410,9 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
         </div>
       </header>
 
-      {/* Semester Penalty Summary */}
-      {IS_PENALTIES_ENABLED && (isPenaltyLoading ? (
+      {/* Semester Penalty Summary — hidden until IS_PENALTIES_ENABLED (not available yet) */}
+      {IS_PENALTIES_ENABLED ? (
+        isPenaltyLoading ? (
         <div className="penalty-summary-card skeleton-penalty-card" aria-busy="true" aria-label="Loading your semester penalty summary">
           <div className="skeleton-line skeleton-title shimmer" />
           <div className="skeleton-line skeleton-subtitle shimmer" />
@@ -472,7 +473,8 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
             </div>
           </div>
         </section>
-      ) : null)}
+      ) : null
+      ) : null}
 
       {/* Offline Cached Indicator Banner */}
       {(isFromCache || isOffline) && !isPageUncachedOffline && records.length > 0 && (

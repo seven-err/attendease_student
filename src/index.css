@@ -3284,6 +3284,13 @@ button {
 .penalty-stat-late .penalty-stat-value { color: #b45309; }
 .penalty-stat-nopunch .penalty-stat-value { color: var(--colors-info-dark); }
 
+
+/* Penalties feature not available yet — hard-hide History total/chips when flagged off */
+.attendance-history-container.penalties-hidden .penalty-summary-card,
+.attendance-history-container.penalties-hidden .history-penalty-row {
+  display: none !important;
+}
+
 /* Per-record penalty row on history cards */
 .history-penalty-row {
   display: inline-flex;
