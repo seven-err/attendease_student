@@ -72,6 +72,9 @@ export interface GetTodayAttendanceResponse {
 export interface AttendanceHistoryRecord {
   session_id: string;
   session_title: string;
+  department?: string | null;
+  created_by_name?: string | null;
+  created_by_department?: string | null;
   session_description?: string | null;
   main_session_name?: string | null;
   date: string;

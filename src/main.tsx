@@ -2,6 +2,7 @@ import React, { Component, ReactNode } from 'react';
 import ReactDOM from 'react-dom/client';
 import { App } from './App';
 import './index.css';
+import './dashboard.css';
 
 // Aggressive cache & SW synchronization for PWA reliability
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {

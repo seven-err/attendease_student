@@ -55,7 +55,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             <div>
               <div className="session-expired-title">Your session ended</div>
               <div className="session-expired-desc">
-                For your security, sessions end after a period of inactivity. Scan your QR code to sign in again.
+                Your saved sign-in is no longer valid. Scan your QR code to sign in again.
               </div>
             </div>
           </div>
@@ -75,65 +75,65 @@ export const LoginView: React.FC<LoginViewProps> = ({
       <header className="login-hero">
         <div className="login-logo-container">
           <img
-            src="/attendease.png"
+            src="/login-mark.svg"
             alt="AttendEase Logo"
             className="login-brand-logo"
-            width={64}
-            height={64}
+            width={104}
+            height={104}
           />
         </div>
-        <h1 className="login-title">Welcome to AttendEase</h1>
-        <p className="login-subtitle">Scan your QR code to sign in.</p>
+        <h1 className="login-title">AttendEase</h1>
       </header>
 
-      {/* Mode Indicator */}
-      <div className="auth-mode-indicator" role="note" aria-label="Sign-in method">
-        <QrCode size={16} aria-hidden="true" />
-        <span>Camera QR Sign-In</span>
-      </div>
-
-      {/* Global Error Banner */}
-      {authError && (
-        <div className={`auth-error-banner ${authError.type}`} role="alert">
-          <div className="auth-error-icon">
-            {authError.type === 'invalid_token' ? (
-              <ShieldAlert size={20} aria-hidden="true" />
-            ) : (
-              <AlertCircle size={20} aria-hidden="true" />
-            )}
-          </div>
-          <div className="auth-error-body">
-            <span className="auth-error-title">
-              {authError.type === 'invalid_token'
-                ? "We didn't recognize that code"
-                : authError.type === 'permission'
-                ? 'Camera access needed'
-                : 'Connection problem'}
-            </span>
-            <p className="auth-error-message">{authError.message}</p>
-          </div>
+      <section className="login-card" aria-labelledby="login-card-title">
+        <div className="login-card-heading">
+          <h2 id="login-card-title">Welcome back</h2>
+          <p className="login-subtitle">Sign in to scan attendance for your sessions.</p>
         </div>
-      )}
 
-      {/* Main Content Area */}
-      <div
-        role="tabpanel"
-        aria-label="QR code sign-in"
-        className="auth-content-box"
-      >
-        <QRScanner
-          key="active-qr-scanner"
-          onScan={handleScanOrSubmit}
-          isVerifying={isLoading}
-          onPermissionDenied={handlePermissionDenied}
-          onCameraUnavailable={handlePermissionDenied}
-        />
-      </div>
+        <div className="auth-mode-indicator" role="note" aria-label="Sign-in method">
+          <QrCode size={16} aria-hidden="true" />
+          <span>Camera QR Sign-In</span>
+        </div>
 
-      {/* Footer Info */}
-      <footer className="login-footer">
-        <span>AttendEase &bull; Your attendance, made easy</span>
-      </footer>
+        {/* Global Error Banner */}
+        {authError && (
+          <div className={`auth-error-banner ${authError.type}`} role="alert">
+            <div className="auth-error-icon">
+              {authError.type === 'invalid_token' ? (
+                <ShieldAlert size={20} aria-hidden="true" />
+              ) : (
+                <AlertCircle size={20} aria-hidden="true" />
+              )}
+            </div>
+            <div className="auth-error-body">
+              <span className="auth-error-title">
+                {authError.type === 'invalid_token'
+                  ? "We didn't recognize that code"
+                  : authError.type === 'permission'
+                  ? 'Camera access needed'
+                  : 'Connection problem'}
+              </span>
+              <p className="auth-error-message">{authError.message}</p>
+            </div>
+          </div>
+        )}
+
+        {/* Main Content Area */}
+        <div
+          role="tabpanel"
+          aria-label="QR code sign-in"
+          className="auth-content-box"
+        >
+          <QRScanner
+            key="active-qr-scanner"
+            onScan={handleScanOrSubmit}
+            isVerifying={isLoading}
+            onPermissionDenied={handlePermissionDenied}
+            onCameraUnavailable={handlePermissionDenied}
+          />
+        </div>
+      </section>
     </div>
   );
 };

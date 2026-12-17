@@ -62,9 +62,9 @@ export function derivePenaltyFromRecord(record: AttendanceHistoryRecord): Penalt
     record.session_status === 'Closed' ||
     record.session_status === 'Archived';
   const backendAmount =
-    typeof record.penalty_php === 'number' && !isNaN(record.penalty_php) && record.penalty_php > 0
+    typeof record.penalty_php === 'number' && Number.isFinite(record.penalty_php) && record.penalty_php >= 0
       ? record.penalty_php
-      : 0;
+      : null;
 
   // Excused lates are explicitly not penalized
   if (rawStatus === 'Late (Excused)' || lateLabel === 'Late (Excused)') return null;
@@ -72,7 +72,7 @@ export function derivePenaltyFromRecord(record: AttendanceHistoryRecord): Penalt
   let reason: PenaltyReason | null = null;
   if (rawStatus === 'Late' || lateLabel === 'Late') {
     reason = 'Late';
-  } else if (rawStatus === 'Absent' || record.is_unattended) {
+  } else if (rawStatus === 'Absent' || record.portal_status === 'Absent' || record.is_unattended) {
     reason = 'Absence';
   } else if (sessionEnded && !hasTimeIn && !hasTimeOut) {
     reason = 'Absence';
@@ -100,7 +100,7 @@ export function derivePenaltyFromRecord(record: AttendanceHistoryRecord): Penalt
     is_late: Boolean(record.is_late),
     late_label: lateLabel,
     is_unattended: Boolean(record.is_unattended),
-    penalty_php: backendAmount || fallbackAmount,
+    penalty_php: backendAmount ?? fallbackAmount,
     reason,
   };
 }
@@ -162,11 +162,15 @@ export const PenaltyPage: React.FC<PenaltyPageProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [detailsIncomplete, setDetailsIncomplete] = useState(false);
   const [isFromCache, setIsFromCache] = useState<boolean>(false);
   const [cacheTimestamp, setCacheTimestamp] = useState<number | null>(null);
 
   // Concurrency guard to prevent duplicate in-flight loads
   const isFetchingRef = useRef<boolean>(false);
+  const requestGenerationRef = useRef(0);
+  const onSessionExpiredRef = useRef(onSessionExpired);
+  onSessionExpiredRef.current = onSessionExpired;
   // Track active token to discard stale responses after logout/session reset
   const activeTokenRef = useRef<string | null>(sessionToken);
   activeTokenRef.current = sessionToken;
@@ -189,6 +193,7 @@ export const PenaltyPage: React.FC<PenaltyPageProps> = ({
       if (!sessionToken || isFetchingRef.current) return;
 
       const requestToken = sessionToken;
+      const generation = requestGenerationRef.current;
       isFetchingRef.current = true;
 
       if (isManualRefresh) {
@@ -217,14 +222,12 @@ export const PenaltyPage: React.FC<PenaltyPageProps> = ({
       try {
         // 1. Semester summary (authoritative totals)
         const summaryResponse = await getSemesterPenaltySummary(requestToken);
-        if (!isMountedRef.current || activeTokenRef.current !== requestToken) {
-          isFetchingRef.current = false;
+        if (!isMountedRef.current || activeTokenRef.current !== requestToken || generation !== requestGenerationRef.current) {
           return;
         }
 
         if (summaryResponse.status === 'session_expired') {
-          onSessionExpired();
-          isFetchingRef.current = false;
+          onSessionExpiredRef.current();
           return;
         }
 
@@ -235,6 +238,7 @@ export const PenaltyPage: React.FC<PenaltyPageProps> = ({
           setIsFromCache(false);
           saveCachedPenaltySummary(loadedSummary);
         }
+        if (!loadedSummary) setSummary(null);
 
         // 2. Itemized details: scan history pages and derive entries from each
         // record's status (Absent / Late / No Time In / No Time Out) so the
@@ -246,14 +250,12 @@ export const PenaltyPage: React.FC<PenaltyPageProps> = ({
 
         for (let page = 0; page < MAX_DETAIL_PAGES && offset < totalCount; page++) {
           const historyResponse = await getAttendanceHistory(requestToken, DETAIL_PAGE_SIZE, offset);
-          if (!isMountedRef.current || activeTokenRef.current !== requestToken) {
-            isFetchingRef.current = false;
+          if (!isMountedRef.current || activeTokenRef.current !== requestToken || generation !== requestGenerationRef.current) {
             return;
           }
 
           if (historyResponse.status === 'session_expired') {
-            onSessionExpired();
-            isFetchingRef.current = false;
+            onSessionExpiredRef.current();
             return;
           }
 
@@ -276,7 +278,7 @@ export const PenaltyPage: React.FC<PenaltyPageProps> = ({
           offset += DETAIL_PAGE_SIZE;
         }
 
-        if (isMountedRef.current && activeTokenRef.current === requestToken) {
+        if (isMountedRef.current && activeTokenRef.current === requestToken && generation === requestGenerationRef.current) {
           // Neither the summary RPC nor history returned usable data — fall
           // back to cached copies, or surface a retry error instead of a
           // misleading "no penalties" state.
@@ -300,13 +302,14 @@ export const PenaltyPage: React.FC<PenaltyPageProps> = ({
           scoped.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
           setDetails(scoped);
-          saveCachedPenaltyDetails(scoped);
+          setDetailsIncomplete(offset < totalCount);
+          if (offset >= totalCount) saveCachedPenaltyDetails(scoped);
           setIsFromCache(false);
           setCacheTimestamp(Date.now());
           setError(null);
         }
       } catch {
-        if (isMountedRef.current && activeTokenRef.current === requestToken) {
+        if (isMountedRef.current && activeTokenRef.current === requestToken && generation === requestGenerationRef.current) {
           // Network/server failure: fall back to cached copies when available
           const cachedSummary = getCachedPenaltySummary();
           const cachedDetails = getCachedPenaltyDetails();
@@ -321,23 +324,29 @@ export const PenaltyPage: React.FC<PenaltyPageProps> = ({
           }
         }
       } finally {
-        if (isMountedRef.current) {
+        if (isMountedRef.current && generation === requestGenerationRef.current) {
           setIsLoading(false);
           setIsRefreshing(false);
+          isFetchingRef.current = false;
         }
-        isFetchingRef.current = false;
       }
     },
-    [sessionToken, isOffline, onSessionExpired]
+    [sessionToken, isOffline]
   );
 
   // Initial load + reload when connectivity or session changes
   useEffect(() => {
+    requestGenerationRef.current += 1;
+    isFetchingRef.current = false;
+    setDetailsIncomplete(false);
     if (sessionToken) {
       loadPenalties(false);
     } else {
+      setSummary(null);
+      setDetails([]);
       setIsLoading(false);
     }
+    return () => { requestGenerationRef.current += 1; };
   }, [sessionToken, isOffline, loadPenalties]);
 
   const handleRefresh = useCallback(() => {
@@ -384,7 +393,9 @@ export const PenaltyPage: React.FC<PenaltyPageProps> = ({
       {/* Section Header */}
       <header className="history-section-header">
         <div className="history-header-titles">
+          <span className="history-eyebrow"><PhilippinePeso size={15} aria-hidden="true" /> Attendance penalties</span>
           <h2 className="history-title">Penalties</h2>
+          <p className="history-description">Review your recorded charges and attendance details.</p>
         </div>
 
         <div className="history-header-actions">
@@ -407,7 +418,7 @@ export const PenaltyPage: React.FC<PenaltyPageProps> = ({
         <div className="today-offline-indicator" role="status" aria-live="polite">
           <div className="offline-indicator-left">
             <CloudOff size={14} className="offline-indicator-icon" aria-hidden="true" />
-            <span className="offline-indicator-text">You're offline &mdash; showing your saved penalty summary</span>
+            <span className="offline-indicator-text">{isOffline ? "You're offline — showing your saved penalty summary" : 'Showing your last available penalty summary'}</span>
           </div>
           {cacheTimestamp && (
             <span className="offline-indicator-time">
@@ -454,8 +465,8 @@ export const PenaltyPage: React.FC<PenaltyPageProps> = ({
           <div className="empty-icon-halo">
             <PhilippinePeso size={28} className="text-accent" aria-hidden="true" />
           </div>
-          <h3 className="empty-heading">No penalty information yet</h3>
-          <p className="empty-subtext">Your semester penalty summary isn't available right now. Pull to refresh later.</p>
+          <h3 className="empty-heading">{isOffline ? 'Penalty records unavailable offline' : 'No penalty information yet'}</h3>
+          <p className="empty-subtext">{isOffline ? 'Connect to the internet to load your penalty records.' : "Your penalty summary isn't available right now. Tap Refresh to check again."}</p>
         </div>
       ) : (
         <>
@@ -463,14 +474,14 @@ export const PenaltyPage: React.FC<PenaltyPageProps> = ({
           <section
             className={`card penalty-summary-card ${totalPenalty > 0 ? 'has-penalty' : 'no-penalty'}`}
             role="region"
-            aria-label="Total penalty for this semester"
+            aria-label={isSyntheticSummary ? 'Penalty total for loaded records' : 'Total penalty for this semester'}
           >
             <div className="penalty-summary-header">
               <div className="penalty-semester-meta">
                 <span className="penalty-semester-badge">
                   <CalendarRange size={13} aria-hidden="true" />
                   <span>
-                    {semesterTitle || (isSyntheticSummary ? 'Recorded Attendance' : 'This Semester')}
+                    {semesterTitle || (isSyntheticSummary ? 'Loaded attendance records' : 'This Semester')}
                   </span>
                 </span>
                 {isFromCache && <span className="penalty-cache-note">(saved copy)</span>}
@@ -493,8 +504,8 @@ export const PenaltyPage: React.FC<PenaltyPageProps> = ({
                   {formatPeso(totalPenalty)}
                 </span>
                 <span className="penalty-total-hint">
-                  {totalPenalty > 0
-                    ? 'Settle with the finance office to avoid clearance holds.'
+                  {isSyntheticSummary ? 'Total for the loaded records below.' : totalPenalty > 0
+                    ? 'Review the recorded charges in the breakdown below.'
                     : "You're all clear — no penalties this semester."}
                 </span>
               </div>
@@ -522,12 +533,16 @@ export const PenaltyPage: React.FC<PenaltyPageProps> = ({
                   <div className="penalty-stat penalty-stat-clean" role="listitem">
                     <CheckCircle2 size={15} aria-hidden="true" />
                     <span className="penalty-stat-value">{effectiveSummary.recorded_sessions_count}</span>
-                    <span className="penalty-stat-label">On Time</span>
+                  <span className="penalty-stat-label">Recorded</span>
                   </div>
                 )}
               </div>
             </div>
           </section>
+
+          {detailsIncomplete && (
+            <p className="penalty-partial-notice" role="status">Some event details could not be loaded. The breakdown below may be incomplete; refresh to try again.</p>
+          )}
 
           {/* Itemized Details */}
           {details.length > 0 ? (
@@ -580,7 +595,7 @@ export const PenaltyPage: React.FC<PenaltyPageProps> = ({
                 {totals.absence.count > 0 && (
                   <div className="penalty-total-row penalty-total-row-muted">
                     <span>
-                      Absences ({totals.absence.count} &times; {formatPeso(ABSENT_RATE_PHP)})
+                      Absences ({totals.absence.count})
                     </span>
                     <span>{formatPeso(totals.absence.subtotal)}</span>
                   </div>
@@ -588,7 +603,7 @@ export const PenaltyPage: React.FC<PenaltyPageProps> = ({
                 {totals.late.count > 0 && (
                   <div className="penalty-total-row penalty-total-row-muted">
                     <span>
-                      Lates ({totals.late.count} &times; {formatPeso(LATE_RATE_PHP)})
+                      Lates ({totals.late.count})
                     </span>
                     <span>{formatPeso(totals.late.subtotal)}</span>
                   </div>
@@ -645,8 +660,7 @@ export const PenaltyPage: React.FC<PenaltyPageProps> = ({
               </div>
               <h3 className="empty-heading">No penalties recorded</h3>
               <p className="empty-subtext">
-                No absences, lates, or missing time in/out records for you this semester. Keep scanning on time to stay
-                penalty-free.
+                No penalty charges are recorded for this period.
               </p>
             </section>
           )}
@@ -655,9 +669,7 @@ export const PenaltyPage: React.FC<PenaltyPageProps> = ({
           {hasPenalties && (
             <p className="penalty-rate-note">
               <Clock size={12} aria-hidden="true" />
-              Penalty rates: <strong>{formatPeso(ABSENT_RATE_PHP)}</strong> per absence &bull;{' '}
-              <strong>{formatPeso(LATE_RATE_PHP)}</strong> per unexcused late. Late (Excused) sessions are not penalized.
-              Missing time in/out entries are listed for tracking.
+              Amounts follow the recorded penalty data. Excused lates are excluded; missing time in/out entries are shown for tracking.
             </p>
           )}
         </>

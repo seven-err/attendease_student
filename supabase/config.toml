@@ -1,0 +1,5 @@
+project_id = "attendease-student"
+
+[functions.attendance-push]
+# The database trigger authenticates with a dedicated secret, checked by the function.
+verify_jwt = false

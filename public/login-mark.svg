@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 104 104" fill="none">
+  <path d="M2 14V2h12m76 0h12v12M2 90v12h12m76 0h12V90" stroke="white" stroke-width="3"/>
+  <path d="M18 18h32v32H18zm44 0h24v32H62zM18 62h32v24H18z" stroke="white" stroke-width="6"/>
+  <path fill="white" d="M29 29h8v8h-8zm42 0h7v8h-7zM29 70h8v8h-8zm32-10h12v8H61zm12 8h13v8H73zm-12 8h8v10h-8zm17 5h8v5h-8z"/>
+  <path fill="#650b13" d="M43 43h19v19H43z"/>
+  <text x="52" y="58" fill="white" font-family="Arial, sans-serif" font-size="15" font-weight="700" text-anchor="middle">Æ</text>
+</svg>

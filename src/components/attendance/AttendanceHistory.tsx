@@ -4,10 +4,9 @@ import { getAttendanceHistory, getSemesterPenaltySummary } from '../../lib/api';
 import {
   saveCachedHistoryPage,
   getCachedHistoryPage,
+  clearCachedHistoryPages,
   saveCachedPenaltySummary,
   getCachedPenaltySummary,
-  formatCacheTimestamp,
-  formatTimeAgo,
 } from '../../lib/offlineCache';
 import { AttendanceStatus } from './AttendanceStatus';
 import { AttendanceTimeRow, formatAttendanceTime } from './AttendanceTimeRow';
@@ -18,17 +17,15 @@ import {
   RotateCw,
   AlertTriangle,
   History,
-  ChevronLeft,
-  ChevronRight,
-  Sparkles,
   FileQuestion,
-  CloudOff,
   WifiOff,
   Coins,
   CalendarRange,
   XCircle,
   AlertCircle,
   CheckCircle2,
+  ChevronRight,
+  X,
 } from 'lucide-react';
 
 export { formatAttendanceTime };
@@ -36,7 +33,6 @@ export { formatAttendanceTime };
 export interface AttendanceHistoryProps {
   sessionToken: string | null;
   onSessionExpired: () => void;
-  pageSize?: number;
   className?: string;
   onReportIssue?: (session: { sessionId: string; sessionTitle: string; date?: string }) => void;
   isOffline?: boolean;
@@ -121,6 +117,79 @@ function describePenalty(record: AttendanceHistoryRecord): string | null {
   return 'Absence';
 }
 
+function HistoryEventDetails({ record, onClose }: { record: AttendanceHistoryRecord; onClose: () => void }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => { dialogRef.current?.showModal(); }, []);
+  const timestamp = (value?: string | null) => formatAttendanceTime(value)
+    ? new Date(value!).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+    : 'Not recorded';
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="history-event-dialog"
+      aria-labelledby="history-event-title"
+      aria-describedby="history-event-description"
+      onClose={onClose}
+      onClick={(event) => { if (event.target === event.currentTarget) dialogRef.current?.close(); }}
+    >
+      <header className="history-event-header">
+        <span className="history-eyebrow"><Calendar size={15} aria-hidden="true" /> Event details</span>
+        <button type="button" className="history-event-close" aria-label="Close event details" onClick={() => dialogRef.current?.close()}>
+          <X size={20} aria-hidden="true" />
+        </button>
+        <h2 id="history-event-title">{record.session_title}</h2>
+        {record.main_session_name && record.main_session_name !== record.session_title && (
+          <p className="history-event-parent">{record.main_session_name}</p>
+        )}
+      </header>
+      <div className="history-event-body">
+        <section aria-label="Event description">
+          <h3>About this event</h3>
+          <p id="history-event-description">{record.session_description || 'No event description was provided.'}</p>
+        </section>
+        <dl className="history-event-facts">
+          <div><dt>Created by</dt><dd>{record.created_by_name?.trim() || 'Not provided'}</dd></div>
+          {record.created_by_department?.trim() && <div><dt>Organizer department</dt><dd>{record.created_by_department.trim()}</dd></div>}
+          <div><dt>Event date</dt><dd>{formatHistoryDate(record.date)}</dd></div>
+          <div><dt>Event status</dt><dd>{record.session_status || 'Not provided'}</dd></div>
+          <div><dt>Scheduled start</dt><dd>{formatScheduleTime(record.start_time) || 'Not provided'}</dd></div>
+          <div><dt>Scheduled end</dt><dd>{formatScheduleTime(record.end_time) || 'Not provided'}</dd></div>
+        </dl>
+        <section className="history-event-attendance" aria-label="Your event attendance">
+          <h3>Your attendance</h3>
+          <AttendanceStatus portalStatus={record.portal_status} timeIn={record.time_in} timeOut={record.time_out} isLate={record.is_late} lateLabel={record.late_label} />
+          <dl className="history-event-facts">
+            <div><dt>Time in</dt><dd>{timestamp(record.time_in)}</dd></div>
+            <div><dt>Time out</dt><dd>{timestamp(record.time_out)}</dd></div>
+          </dl>
+          {record.is_unattended && <p>You were included in this session but no scan was recorded for you.</p>}
+          {IS_PENALTIES_ENABLED && Boolean(record.penalty_php) && <p>Session penalty: {formatPeso(record.penalty_php)}</p>}
+        </section>
+      </div>
+    </dialog>
+  );
+}
+
+function HistorySkeleton({ count }: { count: number }) {
+  return (
+    <div className="history-skeleton-container" role="status" aria-busy="true" aria-label="Loading attendance records">
+      <span className="sr-only">Loading attendance records…</span>
+      {Array.from({ length: count }, (_, index) => (
+        <div className="skeleton-card" key={index} aria-hidden="true">
+          <div className="skeleton-line skeleton-header-badge shimmer" />
+          <div className="skeleton-line skeleton-title shimmer" />
+          <div className="skeleton-line skeleton-subtitle shimmer" />
+          <div className="skeleton-time-row">
+            <div className="skeleton-box shimmer" />
+            <div className="skeleton-box shimmer" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
   sessionToken,
   onSessionExpired,
@@ -128,14 +197,15 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
   onReportIssue,
   isOffline = false,
 }) => {
-  const [records, setRecords] = useState<AttendanceHistoryRecord[]>([]);
-  const [totalCount, setTotalCount] = useState<number>(0);
+  const [initialCache] = useState(() => sessionToken ? getCachedHistoryPage(1, DEFAULT_PAGE_SIZE) : null);
+  const [records, setRecords] = useState<AttendanceHistoryRecord[]>(initialCache?.records ?? []);
+  const [totalCount, setTotalCount] = useState<number>(initialCache?.totalCount ?? 0);
   const [page, setPage] = useState<number>(1);
-  // Records per page (user-selectable: 5 or 10; defaults to 5)
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-  const [isLoadingInitial, setIsLoadingInitial] = useState<boolean>(true);
+  const [isLoadingInitial, setIsLoadingInitial] = useState<boolean>(Boolean(sessionToken) && !initialCache);
   const [isPaginating, setIsPaginating] = useState<boolean>(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selectedEvent, setSelectedEvent] = useState<AttendanceHistoryRecord | null>(null);
 
   // Semester penalty summary state
   const [penaltySummary, setPenaltySummary] = useState<SemesterPenaltySummary | null>(null);
@@ -143,13 +213,15 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
   const [isPenaltyFromCache, setIsPenaltyFromCache] = useState<boolean>(false);
 
   // Offline caching states
-  const [isFromCache, setIsFromCache] = useState<boolean>(false);
-  const [cacheTimestamp, setCacheTimestamp] = useState<number | null>(null);
   const [isPageUncachedOffline, setIsPageUncachedOffline] = useState<boolean>(false);
   const [offlineNotice, setOfflineNotice] = useState<string | null>(null);
 
   // Concurrency guard ref to prevent duplicate in-flight requests
   const isFetchingRef = useRef<boolean>(false);
+  const requestGenerationRef = useRef(0);
+  const loadMoreRef = useRef<HTMLButtonElement>(null);
+  const onSessionExpiredRef = useRef(onSessionExpired);
+  onSessionExpiredRef.current = onSessionExpired;
   // Track active token to discard stale responses on session reset
   const activeTokenRef = useRef<string | null>(sessionToken);
   activeTokenRef.current = sessionToken;
@@ -163,7 +235,7 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
     };
   }, []);
 
-  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const totalPages = Math.max(1, Math.ceil(totalCount / DEFAULT_PAGE_SIZE));
 
   /**
    * Fetches the cumulative semester penalty summary with offline fallback.
@@ -202,7 +274,7 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
         saveCachedPenaltySummary(response.summary);
       }
     } else if (response.status === 'session_expired') {
-      onSessionExpired();
+      onSessionExpiredRef.current();
       return;
     } else {
       const cached = getCachedPenaltySummary();
@@ -213,148 +285,120 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
     }
 
     setIsPenaltyLoading(false);
-  }, [sessionToken, isOffline, onSessionExpired]);
+  }, [sessionToken, isOffline]);
 
-  /**
-   * Fetches attendance history for a specific page with offline fallback.
-   */
+  // Cached batches render immediately; stale batches refresh without hiding them.
   const fetchPage = useCallback(
-    async (targetPage: number, isInitial: boolean = false) => {
-      if (!sessionToken) return;
-
-      // Duplicate-request concurrency protection
-      if (isFetchingRef.current) {
-        return;
-      }
-
+    async (targetPage: number, isInitial = false, forceRefresh = false) => {
+      if (!sessionToken || isFetchingRef.current) return;
+      const generation = requestGenerationRef.current;
       isFetchingRef.current = true;
       setError(null);
-
-      if (isInitial) {
-        setIsLoadingInitial(true);
-      } else {
-        setIsPaginating(true);
-      }
-
-      // Check if device is offline
-      if (isOffline) {
-        const cached = getCachedHistoryPage(targetPage, pageSize);
-        if (isMountedRef.current) {
-          if (cached) {
-            setRecords(cached.records);
-            setTotalCount(cached.totalCount);
-            setPage(targetPage);
-            setIsFromCache(true);
-            setCacheTimestamp(cached.fetchedAt);
-            setIsPageUncachedOffline(false);
-            setError(null);
-          } else {
-            // Page not cached offline - do not fabricate data
-            setRecords([]);
-            setPage(targetPage);
-            setIsFromCache(false);
-            setCacheTimestamp(null);
-            setIsPageUncachedOffline(true);
-            setError(null);
-          }
-
-          setIsLoadingInitial(false);
-          setIsPaginating(false);
-        }
-        isFetchingRef.current = false;
-        return;
-      }
-
-      // Online: Fetch authoritative backend data
-      const offset = (targetPage - 1) * pageSize;
-      const response = await getAttendanceHistory(sessionToken, pageSize, offset);
-
-      // Check if component unmounted or session token changed while request was in-flight
-      if (!isMountedRef.current || activeTokenRef.current !== sessionToken) {
-        isFetchingRef.current = false;
-        return;
-      }
-
-      if (response.status === 'ok') {
-        const fetchedRecords = response.records || [];
-        const count = response.total_count ?? fetchedRecords.length;
-
-        setRecords(fetchedRecords);
+      setIsPageUncachedOffline(false);
+      const offset = (targetPage - 1) * DEFAULT_PAGE_SIZE;
+      const applyRecords = (incoming: AttendanceHistoryRecord[], count: number) => {
+        setRecords((previous) => {
+          const combined = targetPage === 1 ? incoming : [...previous.slice(0, offset), ...incoming];
+          return [...new Map(combined.map((record) => [record.session_id, record])).values()];
+        });
         setTotalCount(count);
         setPage(targetPage);
-        setIsFromCache(false);
-        setCacheTimestamp(null);
-        setIsPageUncachedOffline(false);
-        setError(null);
+      };
+      const cached = getCachedHistoryPage(targetPage, DEFAULT_PAGE_SIZE);
+      if (cached && (!forceRefresh || isOffline)) {
+        applyRecords(cached.records, cached.totalCount);
+        setIsLoadingInitial(false);
+        if (!cached.isStale || isOffline) {
+          isFetchingRef.current = false;
+          return;
+        }
+      }
 
-        // Update offline cache for this page
-        saveCachedHistoryPage(targetPage, pageSize, fetchedRecords, count);
-      } else if (response.status === 'session_expired') {
-        onSessionExpired();
-      } else {
-        // Network or server error - check for cached fallback
-        const fallbackCache = getCachedHistoryPage(targetPage, pageSize);
-        if (fallbackCache) {
-          setRecords(fallbackCache.records);
-          setTotalCount(fallbackCache.totalCount);
-          setPage(targetPage);
-          setIsFromCache(true);
-          setCacheTimestamp(fallbackCache.fetchedAt);
-          setIsPageUncachedOffline(false);
-          setError(null);
+      if (isOffline) {
+        if (isInitial) {
+          setRecords([]);
+          setTotalCount(0);
+        }
+        setIsPageUncachedOffline(true);
+        setIsLoadingInitial(false);
+        isFetchingRef.current = false;
+        return;
+      }
+
+      const needsInitialSkeleton = isInitial && !cached;
+      if (needsInitialSkeleton) setRecords([]);
+      setIsLoadingInitial(needsInitialSkeleton);
+      setIsPaginating(targetPage > 1 && !cached);
+      setIsRefreshing(!needsInitialSkeleton && (targetPage === 1 || Boolean(cached)));
+
+      try {
+        const response = await getAttendanceHistory(sessionToken, DEFAULT_PAGE_SIZE, offset);
+        if (!isMountedRef.current || generation !== requestGenerationRef.current || activeTokenRef.current !== sessionToken) return;
+
+        if (response.status === 'ok') {
+          const incoming = response.records || [];
+          applyRecords(incoming, response.total_count ?? offset + incoming.length);
+          // New first-page records can shift every subsequent page's offsets.
+          if (targetPage === 1) clearCachedHistoryPages();
+          saveCachedHistoryPage(targetPage, DEFAULT_PAGE_SIZE, incoming, response.total_count ?? offset + incoming.length);
+        } else if (response.status === 'session_expired') {
+          onSessionExpiredRef.current();
+        } else if (cached) {
+          applyRecords(cached.records, cached.totalCount);
         } else {
           setError('Unable to load attendance history. Check your connection and try again.');
         }
+      } catch {
+        if (isMountedRef.current && generation === requestGenerationRef.current && activeTokenRef.current === sessionToken) {
+          setError('Unable to load attendance history. Check your connection and try again.');
+        }
+      } finally {
+        if (isMountedRef.current && generation === requestGenerationRef.current) {
+          setIsLoadingInitial(false);
+          setIsPaginating(false);
+          setIsRefreshing(false);
+          isFetchingRef.current = false;
+        }
       }
-
-      if (isMountedRef.current) {
-        setIsLoadingInitial(false);
-        setIsPaginating(false);
-      }
-      isFetchingRef.current = false;
     },
-    [sessionToken, pageSize, onSessionExpired, isOffline]
+    [sessionToken, isOffline]
   );
 
-  // Initial load and reset when sessionToken or isOffline changes
   useEffect(() => {
-    if (!isMountedRef.current) return;
+    requestGenerationRef.current += 1;
+    isFetchingRef.current = false;
     setPage(1);
-    setRecords([]);
-    setTotalCount(0);
+    setSelectedEvent(null);
     setError(null);
-
+    setIsPaginating(false);
+    setIsRefreshing(false);
     if (sessionToken) {
-      fetchPage(1, true);
-      fetchPenaltySummary();
+      void fetchPage(1, true);
+      void fetchPenaltySummary();
     } else {
+      setRecords([]);
+      setTotalCount(0);
       setIsLoadingInitial(false);
       setIsPenaltyLoading(false);
     }
-  }, [sessionToken, isOffline, fetchPage, fetchPenaltySummary]);
+    return () => { requestGenerationRef.current += 1; };
+  }, [sessionToken, fetchPage, fetchPenaltySummary]);
 
-  // Page navigation handlers
-  const handlePreviousPage = () => {
-    if (page > 1 && !isLoadingInitial && !isPaginating) {
-      fetchPage(page - 1, false);
-    }
-  };
-
-  const handleNextPage = () => {
-    if (page < totalPages && !isLoadingInitial && !isPaginating) {
-      fetchPage(page + 1, false);
-    }
-  };
-
-  const handlePageSizeChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const next = parseInt(e.target.value, 10);
-    if (!Number.isFinite(next) || next === pageSize || isLoadingInitial || isPaginating) return;
-    setPageSize(next);
-  };
+  useEffect(() => {
+    const target = loadMoreRef.current;
+    if (!target || isLoadingInitial || isPaginating || isRefreshing || error || isPageUncachedOffline || page >= totalPages) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+    let active = true;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (active && entry.isIntersecting) void fetchPage(page + 1);
+    }, { root: target.closest('.app-main'), rootMargin: '200px 0px' });
+    observer.observe(target);
+    return () => { active = false; observer.disconnect(); };
+  }, [fetchPage, page, totalPages, isLoadingInitial, isPaginating, isRefreshing, error, isPageUncachedOffline]);
 
   const handleRetry = () => {
-    if (!isLoadingInitial && !isPaginating) {
-      fetchPage(page, records.length === 0);
+    if (!isLoadingInitial && !isPaginating && !isRefreshing) {
+      void fetchPage(records.length > 0 && page < totalPages ? page + 1 : 1, records.length === 0, true);
     }
   };
 
@@ -364,15 +408,11 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
       setTimeout(() => setOfflineNotice(null), 3500);
       return;
     }
-    if (!isLoadingInitial && !isPaginating) {
-      fetchPage(page, false);
+    if (!isLoadingInitial && !isPaginating && !isRefreshing) {
+      void fetchPage(1, records.length === 0, true);
       fetchPenaltySummary();
     }
   };
-
-  // Calculate display range (e.g., Showing 1-10 of 25)
-  const rangeStart = totalCount === 0 ? 0 : (page - 1) * pageSize + 1;
-  const rangeEnd = Math.min(page * pageSize, totalCount);
 
   const totalPenalty = penaltySummary?.total_penalty_php ?? 0;
   const semesterTitle = [
@@ -387,25 +427,27 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
       {/* Section Header */}
       <header className="history-section-header">
         <div className="history-header-titles">
+          <span className="history-eyebrow"><History size={15} aria-hidden="true" /> Your records</span>
           <h2 className="history-title">Attendance History</h2>
-        </div>
-
-        <div className="history-header-actions">
+          <p className="history-description">Look back on your sessions and check-in times.</p>
           {totalCount > 0 && !isLoadingInitial && !isPageUncachedOffline && (
             <span className="history-total-count-pill" aria-label={`Total of ${totalCount} records`}>
               {totalCount} {totalCount === 1 ? 'Record' : 'Records'}
             </span>
           )}
+        </div>
+
+        <div className="history-header-actions">
           <button
             type="button"
             onClick={handleRefresh}
-            disabled={isLoadingInitial || isPaginating}
-            className={`refresh-btn ${isPaginating ? 'is-refreshing' : ''} ${isOffline ? 'is-offline-btn' : ''}`}
-            aria-label={isPaginating ? 'Updating history' : 'Refresh history'}
+            disabled={isLoadingInitial || isPaginating || isRefreshing}
+            className={`refresh-btn ${isRefreshing ? 'is-refreshing' : ''} ${isOffline ? 'is-offline-btn' : ''}`}
+            aria-label={isRefreshing ? 'Updating history' : 'Refresh history'}
             title={isOffline ? "You're offline" : 'Refresh history records'}
           >
-            <RotateCw size={16} className={isPaginating ? 'spin-animation' : ''} aria-hidden="true" />
-            <span className="refresh-label">{isPaginating ? 'Updating...' : 'Refresh'}</span>
+            <RotateCw size={16} className={isRefreshing ? 'spin-animation' : ''} aria-hidden="true" />
+            <span className="refresh-label">{isRefreshing ? 'Updating...' : 'Refresh'}</span>
           </button>
         </div>
       </header>
@@ -476,21 +518,6 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
       ) : null
       ) : null}
 
-      {/* Offline Cached Indicator Banner */}
-      {(isFromCache || isOffline) && !isPageUncachedOffline && records.length > 0 && (
-        <div className="today-offline-indicator" role="status" aria-live="polite">
-          <div className="offline-indicator-left">
-            <CloudOff size={14} className="offline-indicator-icon" aria-hidden="true" />
-            <span className="offline-indicator-text">You're offline &mdash; showing records saved on this device</span>
-          </div>
-          {cacheTimestamp && (
-            <span className="offline-indicator-time">
-              Last updated: {formatCacheTimestamp(cacheTimestamp)} ({formatTimeAgo(cacheTimestamp)})
-            </span>
-          )}
-        </div>
-      )}
-
       {/* Transient Offline Refresh Toast */}
       {offlineNotice && (
         <div className="offline-transient-toast" role="alert">
@@ -499,36 +526,10 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
         </div>
       )}
 
-      {/* State 1: Initial Skeleton Loading State */}
-      {isLoadingInitial && (
-        <div className="history-skeleton-container" aria-busy="true" aria-label="Loading your attendance history">
-          <p className="loading-caption">
-            <RotateCw size={13} className="spin-animation" aria-hidden="true" />
-            Loading your attendance&hellip;
-          </p>
-          <div className="skeleton-card">
-            <div className="skeleton-line skeleton-header-badge shimmer" />
-            <div className="skeleton-line skeleton-title shimmer" />
-            <div className="skeleton-line skeleton-subtitle shimmer" />
-            <div className="skeleton-time-row">
-              <div className="skeleton-box shimmer" />
-              <div className="skeleton-box shimmer" />
-            </div>
-          </div>
-          <div className="skeleton-card">
-            <div className="skeleton-line skeleton-header-badge shimmer" />
-            <div className="skeleton-line skeleton-title shimmer" />
-            <div className="skeleton-line skeleton-subtitle shimmer" />
-            <div className="skeleton-time-row">
-              <div className="skeleton-box shimmer" />
-              <div className="skeleton-box shimmer" />
-            </div>
-          </div>
-        </div>
-      )}
+      {isLoadingInitial && <HistorySkeleton count={DEFAULT_PAGE_SIZE} />}
 
       {/* State 2: Error State (with Retry action) */}
-      {!isLoadingInitial && error && !isFromCache && (
+      {!isLoadingInitial && error && records.length === 0 && (
         <div className="card attendance-error-card" role="alert">
           <div className="error-icon-wrapper">
             <AlertTriangle size={24} className="text-warning" aria-hidden="true" />
@@ -550,7 +551,7 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
       )}
 
       {/* State 3A: Offline Uncached Page Notice */}
-      {!isLoadingInitial && isPageUncachedOffline && (
+      {!isLoadingInitial && isPageUncachedOffline && records.length === 0 && (
         <div className="card history-uncached-card" role="region" aria-label="Page unavailable offline">
           <div className="offline-empty-icon-halo">
             <WifiOff size={28} className="text-warning" aria-hidden="true" />
@@ -563,7 +564,7 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
             {page > 1 && (
               <button
                 type="button"
-                onClick={() => fetchPage(1, false)}
+                onClick={() => fetchPage(1)}
                 className="btn btn-secondary empty-refresh-btn"
               >
                 <span>Back to First Page</span>
@@ -581,7 +582,7 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
           </div>
           <h3 className="empty-heading">No past sessions yet</h3>
           <p className="empty-subtext">
-            Sessions you attended &mdash; and those scheduled for you that you missed &mdash; will appear here so you can track penalties.
+            Your past sessions and recorded check-in times will appear here after your first attendance session.
           </p>
           <button
             type="button"
@@ -598,17 +599,10 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
       {/* State 4: Paginated Records List */}
       {!isLoadingInitial && records.length > 0 && (
         <div className={`history-list-wrapper ${isPaginating ? 'history-list-paginating' : ''}`}>
-          {/* Subtle localized loading indicator during pagination */}
-          {isPaginating && (
-            <div className="history-pagination-overlay" aria-live="polite">
-              <div className="history-pagination-spinner">
-                <Sparkles size={16} className="spin-animation text-accent" />
-                <span>Updating records...</span>
-              </div>
-            </div>
-          )}
-
-          <div className="history-records-list" role="feed" aria-label="Historical attendance sessions">
+          <div className="history-records-toolbar">
+            <h3>Session records</h3>
+          </div>
+          <div className="history-records-list" role="feed" aria-label="Historical attendance sessions" aria-busy={isPaginating}>
             {records.map((record) => {
               const formattedDate = formatHistoryDate(record.date);
               const startTimeFormatted = formatScheduleTime(record.start_time);
@@ -620,6 +614,13 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
 
               return (
                 <article key={record.session_id} className="card history-item-card">
+                  <button
+                    type="button"
+                    className="history-card-open"
+                    aria-label={`View event details for ${record.session_title}`}
+                    aria-haspopup="dialog"
+                    onClick={() => setSelectedEvent(record)}
+                  />
                   {/* Top Bar: Date Badge + Authoritative Status */}
                   <div className="history-card-topbar">
                     <div className="history-date-chip">
@@ -685,6 +686,10 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
                     </div>
                   )}
 
+                  <div className="history-card-details-hint" aria-hidden="true">
+                    <span>View event details</span><ChevronRight size={15} />
+                  </div>
+
                   {/* Report Discrepancy Action */}
                   {onReportIssue && (
                     <div className="history-card-footer">
@@ -710,58 +715,28 @@ export const AttendanceHistory: React.FC<AttendanceHistoryProps> = ({
             })}
           </div>
 
-          {/* Pagination Navigation Controls */}
-          <nav className="pagination-bar" aria-label="Attendance History Pagination">
-            <button
-              type="button"
-              onClick={handlePreviousPage}
-              disabled={page <= 1 || isLoadingInitial || isPaginating}
-              className="pagination-btn pagination-btn-prev"
-              aria-label="Go to previous page"
-            >
-              <ChevronLeft size={18} aria-hidden="true" />
-              <span>Previous</span>
-            </button>
-
-            <div className="pagination-size-group">
-              <label htmlFor="history-page-size" className="sr-only">Records per page</label>
-              <select
-                id="history-page-size"
-                className="page-size-select"
-                value={pageSize}
-                onChange={handlePageSizeChange}
-                disabled={isLoadingInitial || isPaginating}
-                aria-label="Records per page"
+          {isPaginating && <HistorySkeleton count={Math.min(DEFAULT_PAGE_SIZE, Math.max(1, totalCount - page * DEFAULT_PAGE_SIZE))} />}
+          <div className="history-scroll-footer">
+            <p className="history-loaded-count" role="status" aria-live="polite">
+              Showing {records.length} of {totalCount} records
+            </p>
+            {error && <p className="history-load-error" role="alert">{error}</p>}
+            {isPageUncachedOffline && <p role="status">Connect to the internet to load more records.</p>}
+            {page < totalPages && (
+              <button
+                ref={loadMoreRef}
+                type="button"
+                className="btn btn-secondary history-load-more"
+                onClick={() => fetchPage(page + 1)}
+                disabled={isPaginating || isRefreshing || isPageUncachedOffline}
               >
-                <option value={5}>1&ndash;5</option>
-                <option value={10}>1&ndash;10</option>
-              </select>
-            </div>
-
-            <div className="pagination-info" role="status" aria-live="polite">
-              <span className="pagination-page-label">
-                Page <strong>{page}</strong> of <strong>{totalPages}</strong>
-              </span>
-              {totalCount > 0 && (
-                <span className="pagination-range-subtext">
-                  Showing {rangeStart}&ndash;{rangeEnd} of {totalCount}
-                </span>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={handleNextPage}
-              disabled={page >= totalPages || isLoadingInitial || isPaginating}
-              className="pagination-btn pagination-btn-next"
-              aria-label="Go to next page"
-            >
-              <span>Next</span>
-              <ChevronRight size={18} aria-hidden="true" />
-            </button>
-          </nav>
+                {isPaginating ? 'Loading records…' : error ? 'Try again' : 'Load more records'}
+              </button>
+            )}
+          </div>
         </div>
       )}
+      {selectedEvent && <HistoryEventDetails record={selectedEvent} onClose={() => setSelectedEvent(null)} />}
     </div>
   );
 };

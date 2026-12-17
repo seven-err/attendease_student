@@ -9,7 +9,7 @@ const QR_TOKEN_KEY = 'attendease_student_qr_token';
 
 /**
  * Retrieves the active 64-char student session token from localStorage.
- * Persisted across browser restarts so students stay signed in (~4 years).
+ * Persisted across browser restarts until sign-out or server revocation.
  */
 export function getSessionToken(): string | null {
   try {
@@ -150,6 +150,10 @@ export function clearSession(): void {
       localStorage.removeItem(QR_TOKEN_KEY);
     }
     clearOfflineCache();
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      void navigator.serviceWorker.getRegistration('/').then((registration) => registration?.pushManager?.getSubscription())
+        .then((subscription) => subscription?.unsubscribe()).catch(() => {});
+    }
   } catch {
     // Ignore storage clear errors
   }

@@ -3,7 +3,6 @@
 // =============================================================================
 
 /**
- * Penalties feature (History total-penalty card, per-record chips, dedicated tab).
- * Keep false until the feature is ready to ship — History must not show totals.
+ * Penalty totals and per-record chips in History.
  */
 export const IS_PENALTIES_ENABLED = false;

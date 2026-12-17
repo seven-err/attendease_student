@@ -14,6 +14,7 @@ export default defineConfig({
       injectRegister: 'auto',
       manifest: false,
       workbox: {
+        importScripts: ['/attendance-push.js'],
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,ico,woff,woff2}'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/rest\//, /^\/rpc\//, /supabase\.co/],

@@ -449,6 +449,7 @@ export const TodayAttendance: React.FC<TodayAttendanceProps> = ({
           <h2 className="today-title">
             {isViewingToday ? "Today's Attendance" : isViewingPast ? 'Past Attendance' : 'Upcoming Schedule'}
           </h2>
+          <p className="today-section-description">Your schedule, check-ins, and daily progress.</p>
         </div>
 
         <div className="today-header-actions">
@@ -839,6 +840,7 @@ export const TodayAttendance: React.FC<TodayAttendanceProps> = ({
       {/* Today Empty State (below the calendar, same placement as "Nothing scheduled") */}
       {isViewingToday && !isLoading && !error && visibleRecords.length === 0 && !isOffline && (
         <div className="card today-empty-card today-empty-card--quiet" role="region" aria-label="No attendance records">
+          <div className="empty-icon-halo" aria-hidden="true"><CalendarDays size={24} /></div>
           <h3 className="empty-heading">You're not marked present yet</h3>
           <p className="empty-subtext">
             There are no attendance sessions for you today. Once you scan at an attendance station, your record will appear here.

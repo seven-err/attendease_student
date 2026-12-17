@@ -7,17 +7,16 @@ import { LoginView } from './views/LoginView';
 import { InstallAppButton } from './components/install/InstallAppButton';
 import { TodayAttendance } from './components/attendance/TodayAttendance';
 import { AttendanceHistory } from './components/attendance/AttendanceHistory';
-import { PenaltyPage } from './components/penalty/PenaltyPage';
+import { AttendanceNotifications } from './components/notifications/AttendanceNotifications';
 import { IssueReport, SessionContextInfo } from './components/issues/IssueReport';
 import { getTodayAttendance } from './lib/api';
-import { IS_PENALTIES_ENABLED } from './config/features';
 import {
   saveCachedTodayAttendance,
   getCachedTodayAttendance,
   clearOfflineCache,
 } from './lib/offlineCache';
 import type { TodayAttendanceRecord } from './types/portal';
-import { Calendar, History, FileQuestion, LogOut, WifiOff, RotateCw, Briefcase, User, X, Coins } from 'lucide-react';
+import { Calendar, History, FileQuestion, LogOut, WifiOff, RotateCw, Briefcase, User, X } from 'lucide-react';
 
 export function App() {
   const {
@@ -35,9 +34,9 @@ export function App() {
 
   const { isOnline, isOffline, isReconnecting } = useNetworkState();
 
-  const [activeTab, setActiveTab] = useState<'today' | 'history' | 'penalties' | 'report'>('today');
+  const [activeTab, setActiveTab] = useState<'today' | 'history' | 'report'>('today');
   const [selectedReportSession, setSelectedReportSession] = useState<SessionContextInfo | null>(null);
-  const previousTabRef = useRef<'today' | 'history' | 'penalties'>('today');
+  const previousTabRef = useRef<'today' | 'history'>('today');
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
 
   // Close the enlarged QR modal on Escape and lock background scroll while open
@@ -191,6 +190,18 @@ export function App() {
     }
   }, [isAuthenticated, token, loadTodayAttendance]);
 
+  useEffect(() => {
+    if (!isAuthenticated || !token || !('serviceWorker' in navigator)) return;
+    const receive = (event: MessageEvent) => {
+      if (event.data?.type === 'ATTENDANCE_RECORDED') {
+        if (event.data.openAttendance) setActiveTab('today');
+        void loadTodayAttendance(true);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', receive);
+    return () => navigator.serviceWorker.removeEventListener('message', receive);
+  }, [isAuthenticated, token, loadTodayAttendance]);
+
   // Handle reconnect: automatically refresh data when transitioning from offline to online
   useEffect(() => {
     if (!previousOnlineRef.current && isOnline && isAuthenticated && token) {
@@ -233,9 +244,6 @@ export function App() {
   // Feature flag: temporarily disable Issue Reporting UI
   const isReportIssueEnabled = false;
 
-  // Feature flag: Penalties UI (see src/config/features.ts)
-  const isPenaltiesEnabled = IS_PENALTIES_ENABLED;
-
   // Time-aware greeting for the Home screen
   const greeting = (() => {
     const hour = new Date().getHours();
@@ -248,7 +256,7 @@ export function App() {
   // View: Unauthenticated Login View
   if (!isAuthenticated) {
     return (
-      <div className="app-container">
+      <div className="app-container app-container--login">
         <InstallAppButton />
         <LoginView
           onLogin={login}
@@ -262,7 +270,7 @@ export function App() {
 
   // View: Authenticated Dashboard Shell
   return (
-    <div className="app-container">
+    <div className="app-container app-container--dashboard">
       {/* Top Global Connectivity Banner */}
       {isOffline && (
         <div className="global-network-banner offline" role="status" aria-live="polite">
@@ -293,7 +301,7 @@ export function App() {
             <header className="app-header">
               <div className="brand-badge-container">
                 <img
-                  src="/attendease.png"
+                  src="/login-mark.svg"
                   alt="AttendEase Logo"
                   className="header-brand-logo"
                   width={32}
@@ -356,13 +364,14 @@ export function App() {
                           level="M"
                         />
                       </button>
-                      <figcaption className="profile-qr-caption">Click me</figcaption>
+                      <figcaption className="profile-qr-caption">My QR code</figcaption>
                     </figure>
                   )}
                 </section>
               )}
 
               {/* Tab Content: Today Attendance */}
+              {activeTab === 'today' && token && <AttendanceNotifications sessionToken={token} />}
               {activeTab === 'today' && (
                 <TodayAttendance
                   records={todayRecords}
@@ -389,15 +398,6 @@ export function App() {
                   sessionToken={token}
                   onSessionExpired={() => forceExpire('Session expired on server')}
                   onReportIssue={isReportIssueEnabled ? handleReportSessionIssue : undefined}
-                  isOffline={isOffline}
-                />
-              )}
-
-              {/* Tab Content: Penalties */}
-              {isPenaltiesEnabled && activeTab === 'penalties' && (
-                <PenaltyPage
-                  sessionToken={token}
-                  onSessionExpired={() => forceExpire('Session expired on server')}
                   isOffline={isOffline}
                 />
               )}
@@ -448,22 +448,7 @@ export function App() {
           </span>
           <span>History</span>
         </button>
-        {isPenaltiesEnabled && (
-          <button
-            id="nav-tab-penalties"
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'penalties'}
-            aria-controls="main-content-panel"
-            className={`nav-item ${activeTab === 'penalties' ? 'active' : ''}`}
-            onClick={() => setActiveTab('penalties')}
-          >
-            <span className="nav-icon" aria-hidden="true">
-              <Coins size={18} />
-            </span>
-            <span>Penalties</span>
-          </button>
-        )}        {isReportIssueEnabled && (
+        {isReportIssueEnabled && (
           <button
             id="nav-tab-report"
             type="button"

@@ -7,7 +7,7 @@
  * 2. Caches sanitized read-only attendance records for UI continuity.
  * 3. NEVER stores session tokens, QR tokens, credentials, or auth headers.
  * 4. NEVER stores raw Supabase database error objects or internal metadata.
- * 5. Data is strictly session-bound and purged on logout or watchdog expiration.
+ * 5. Data is strictly session-bound and purged on logout or server revocation.
  * 6. Default TTL: 24 hours.
  */
 
@@ -89,6 +89,9 @@ export function sanitizeHistoryRecord(raw: AttendanceHistoryRecord): AttendanceH
   return {
     session_id: String(raw.session_id || ''),
     session_title: String(raw.session_title || raw.session_name || 'Attendance Session'),
+    department: raw.department ? String(raw.department) : null,
+    created_by_name: raw.created_by_name ? String(raw.created_by_name) : null,
+    created_by_department: raw.created_by_department ? String(raw.created_by_department) : null,
     session_description: raw.session_description ? String(raw.session_description) : null,
     main_session_name: raw.main_session_name ? String(raw.main_session_name) : null,
     date: String(raw.date || ''),
@@ -400,9 +403,25 @@ export function getCachedHistoryPageNumbers(pageSize: number): number[] {
   }
 }
 
+/** Removes History batches after a fresh first page changes their offsets. */
+export function clearCachedHistoryPages(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const keys: string[] = [];
+    for (let index = 0; index < sessionStorage.length; index++) {
+      const key = sessionStorage.key(index);
+      if (key?.startsWith(CACHE_KEYS.HISTORY_PAGE_PREFIX)) keys.push(key);
+    }
+    for (const key of keys) sessionStorage.removeItem(key);
+    sessionStorage.removeItem(CACHE_KEYS.HISTORY_PAGES_INDEX);
+  } catch {
+    // Storage can be unavailable in private browsing.
+  }
+}
+
 /**
  * Completely clears all offline attendance cache entries from sessionStorage.
- * Invoked during student logout or session watchdog forceExpire().
+ * Invoked during student logout or server-revoked forceExpire().
  */
 export function clearOfflineCache(): void {
   if (typeof window === 'undefined') return;
